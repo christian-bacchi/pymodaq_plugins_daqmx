@@ -21,6 +21,7 @@ Authors
 =======
 
 * Sébastien J. Weber
+* Christian Bacchi
 
 Contributors
 ============
