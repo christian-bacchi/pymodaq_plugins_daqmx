@@ -22,32 +22,34 @@ class DAQ_Move_NIDAQmx_Bertan(OutputActuator):
     _epsilons = [1e-3]
     ui_type = UiType.SIMPLE  # a value to type and a button to set it
     output_kind = ChannelKind.AO
-    rebuild_on = ('channel', 'type', 'min_val', 'max_val')
+    rebuild_on = ('channel', 'type', 'ao_min', 'ao_max')
     params = [
         {'title': 'Output:', 'name': 'channel', 'type': 'list', 'limits': [], 'tip': 'An analog output (Dev1/ao0)'},
-        {'title': 'Type:', 'name': 'type', 'type': 'list', 'limits': list(ANALOG_TYPES), 'value': 'voltage'},
-        {'title': 'Min:', 'name': 'min_val', 'type': 'float', 'value': -10., 'suffix': 'V',
+        {'title': 'V min:', 'name': 'hv_min', 'type': 'float', 'value': 0., 'suffix': 'V',
          'tip': 'Lowest level of the output; the level asked is cut to the range'},
-        {'title': 'Max:', 'name': 'max_val', 'type': 'float', 'value': 10., 'suffix': 'V'},
+        {'title': 'V max:', 'name': 'hv_max', 'type': 'float', 'value': 12000., 'suffix': 'V'},
+        {'title': 'AO min:', 'name': 'ao_min', 'type': 'float', 'value': 0., 'suffix': 'V'},
+        {'title': 'AO max:', 'name': 'ao_max', 'type': 'float', 'value': 5., 'suffix': 'V'},
+        {'title': 'Conversion Factor:', 'name': 'conv_factor', 'type': 'float', 'value': 4000.},
     ] + comon_parameters_fun(False, axis_names=OutputActuator._axis_names, epsilon=_epsilons)
 
     def make_task(self):
-        cls = ANALOG_TYPES[self.settings['type']][0]
-        return AnalogOutputTask(TaskConfig(channels=[cls(self.settings['channel'], self.settings['min_val'],
-                                                         self.settings['max_val'])]))
+        cls = ANALOG_TYPES['voltage'][0]
+        return AnalogOutputTask(TaskConfig(channels=[cls(self.settings['channel'], self.settings['ao_min'],
+                                                         self.settings['ao_max'])]))
 
     def send(self, level: float) -> None:
-        self.controller.write_analog(float(level))
+        ao_voltage = float(level)/ self.settings['conv_factor']
+        self.controller.write_analog(ao_voltage)
         self.level = float(level)
 
     def show_settings(self) -> None:
-        unit = ANALOG_TYPES[self.settings['type']][1]
-        for name in ('min_val', 'max_val'):
-            self.settings.child(name).setOpts(suffix=unit)
-        self.axis_unit = unit
+        self.settings.child('hv_min').setOpts(suffix='V')
+        self.settings.child('hv_max').setOpts(suffix='V')
+        self.axis_unit = 'V'
 
     def clip(self, level: float) -> float:
-        clipped = float(np.clip(level, self.settings['min_val'], self.settings['max_val']))
+        clipped = float(np.clip(level, self.settings['hv_min'], self.settings['hv_max']))
         if clipped != level:
             self.emit_status(ThreadCommand('outofbounds'))
         return clipped
