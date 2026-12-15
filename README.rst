@@ -44,6 +44,7 @@ Actuators
   samples come from an application such as the waveform extension of ``pymodaq_plugins_waveform``
 * **NIDAQmx_RampOutput**: A quantity driven by an analog output, changed by voltage ramps timed by a counter used as a
   clock (value = voltage x conversion factor); several axes (x, y, z) can share the clock
+* **NIDAQmx_Bertan**: Voltage analog output for controlling Bertan High Voltage Generators 
 
 Viewer0D
 ++++++++
