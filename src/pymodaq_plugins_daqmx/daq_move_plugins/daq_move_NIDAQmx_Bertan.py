@@ -13,8 +13,22 @@ from pymodaq_plugins_daqmx.hardware.national_instruments.api import (AnalogOutpu
                                                                       ChannelKind, TaskConfig)
 from pymodaq_plugins_daqmx.hardware.national_instruments.output_actuator import OutputActuator
 
+from types import SimpleNamespace
+
 ANALOG_TYPES = {'voltage': (AOVoltage, 'V'), 'current': (AOCurrent, 'A')}  # type -> channel of the API, unit
 
+class FakeController:
+    """Simulated NI controller for testing the voltage conversion."""
+
+    def __init__(self):
+        self.last_voltage = None
+
+    def write_analog(self, voltage):
+        self.last_voltage = voltage
+        print(f"Simulated AO voltage: {voltage:.3f} V")
+
+    def close(self):
+        pass
 
 class DAQ_Move_NIDAQmx_Bertan(OutputActuator):
     """One analog output: the level in V or A, cut to the range of the output."""
@@ -54,6 +68,30 @@ class DAQ_Move_NIDAQmx_Bertan(OutputActuator):
             self.emit_status(ThreadCommand('outofbounds'))
         return clipped
 
+
+def test_conversion():
+    """Test the Bertan voltage conversion without NI hardware."""
+
+    fake = FakeController()
+
+    # Minimal context required by the send() method
+    test_context = SimpleNamespace(
+        settings={'conv_factor': 4000.0},
+        controller=fake,
+        level=0.0
+    )
+
+    test_values = [0, 4000, 8000, 12000, 16000, 20000]
+
+    for hv_voltage in test_values:
+        DAQ_Move_NIDAQmx_Bertan.send(test_context, hv_voltage)
+
+        expected_voltage = hv_voltage / test_context.settings['conv_factor']
+
+        assert fake.last_voltage == expected_voltage
+        assert test_context.level == hv_voltage
+
+    print("All conversion tests passed!")
 
 if __name__ == '__main__':
     main(__file__)
