@@ -53,7 +53,13 @@ class DAQ_Move_NIDAQmx_Bertan(OutputActuator):
                                                          self.settings['ao_max'])]))
 
     def send(self, level: float) -> None:
-        ao_voltage = float(level)/ self.settings['conv_factor']
+        self.check_parameters()
+
+        ao_voltage = float(level) / self.settings['conv_factor']
+
+        if not self.settings['ao_min'] <= ao_voltage <= self.settings['ao_max']:
+            raise ValueError("Requested analog voltage is outside the NI output range.")
+
         self.controller.write_analog(ao_voltage)
         self.level = float(level)
 
@@ -62,36 +68,80 @@ class DAQ_Move_NIDAQmx_Bertan(OutputActuator):
         self.settings.child('hv_max').setOpts(suffix='V')
         self.axis_unit = 'V'
 
+    def check_parameters(self):
+        """Check the consistency of the Bertan and NI output settings."""
+
+        hv_min = float(self.settings['hv_min'])
+        hv_max = float(self.settings['hv_max'])
+        ao_min = float(self.settings['ao_min'])
+        ao_max = float(self.settings['ao_max'])
+        conv_factor = float(self.settings['conv_factor'])
+
+        if hv_min > hv_max:
+            raise ValueError("V min must be lower than or equal to V max.")
+
+        if conv_factor <= 0:
+            raise ValueError("Conversion factor must be strictly positive.")
+
+        if ao_min > ao_max:
+            raise ValueError("AO min must be lower than or equal to AO max.")
+
+        # Check that the Bertan voltage range fits within the NI output range
+        required_ao_min = hv_min / conv_factor
+        required_ao_max = hv_max / conv_factor
+
+        if required_ao_min < ao_min or required_ao_max > ao_max:
+            raise ValueError(
+                "The Bertan voltage range exceeds the configured NI analog output range."
+            )
+
     def clip(self, level: float) -> float:
         clipped = float(np.clip(level, self.settings['hv_min'], self.settings['hv_max']))
         if clipped != level:
             self.emit_status(ThreadCommand('outofbounds'))
         return clipped
 
-
 def test_conversion():
-    """Test the Bertan voltage conversion without NI hardware."""
+    """Test voltage conversion and limits without NI hardware."""
 
     fake = FakeController()
 
-    # Minimal context required by the send() method
     test_context = SimpleNamespace(
-        settings={'conv_factor': 4000.0},
+        settings={
+            'conv_factor': 4000.0,
+            'hv_min': 0.0,
+            'hv_max': 12000.0,
+            'ao_min': 0.0,
+            'ao_max': 5.0
+        },
         controller=fake,
-        level=0.0
+        level=0.0,
+        emit_status=lambda command: print("Out of bounds!"),
+        check_parameters=lambda: DAQ_Move_NIDAQmx_Bertan.check_parameters(test_context)
     )
 
-    test_values = [0, 4000, 8000, 12000, 16000, 20000]
+    test_values = [-1000, 5000, 12000, 15000]
 
     for hv_voltage in test_values:
-        DAQ_Move_NIDAQmx_Bertan.send(test_context, hv_voltage)
+        # Check parameter consistency
+        DAQ_Move_NIDAQmx_Bertan.check_parameters(test_context)
 
-        expected_voltage = hv_voltage / test_context.settings['conv_factor']
+        # Apply the Bertan voltage limits
+        clipped_voltage = DAQ_Move_NIDAQmx_Bertan.clip(
+            test_context, hv_voltage
+        )
+
+        # Convert the limited voltage into NI analog voltage
+        DAQ_Move_NIDAQmx_Bertan.send(
+            test_context, clipped_voltage
+        )
+
+        expected_voltage = clipped_voltage / test_context.settings['conv_factor']
 
         assert fake.last_voltage == expected_voltage
-        assert test_context.level == hv_voltage
+        assert test_context.level == clipped_voltage
 
-    print("All conversion tests passed!")
+    print("All conversion and limit tests passed!")
 
 if __name__ == '__main__':
     main(__file__)
